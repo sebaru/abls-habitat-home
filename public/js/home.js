@@ -5,6 +5,39 @@
      { Show_toast_ok ( "Synoptique acquitté" );
      }, null);
   }
+/********************************* Imprime le canvas du synoptique en mode paysage ********************************************/
+ function Imprimer_synoptique( )
+  { var trame = document.getElementById("idTrame");
+    if (!trame) { Show_shell_error ( "Impression impossible : synoptique introuvable" ); return; }
+    var popup = window.open ( "", "_blank" );
+    if (!popup) { Show_shell_error ( "Impression impossible : autorisez les pop-ups pour ce site" ); return; }
+    var doc = popup.document;
+    doc.documentElement.lang = "fr";
+    doc.title = Synoptique.page + " - " + Synoptique.libelle;
+    var style = doc.createElement("style");
+    style.textContent =
+      " @page { size: A4 landscape; margin: 5mm; }" +
+      " html, body { margin: 0; padding: 0; }" +
+      " svg { display: block; width: 100%; height: auto; -webkit-print-color-adjust: exact; print-color-adjust: exact; }";
+    doc.head.appendChild(style);
+    var copie = doc.importNode(trame, true);
+    var chargements = Array.from(copie.querySelectorAll("image"))
+                           .filter ( image => image.getAttribute("href") || image.getAttributeNS("http://www.w3.org/1999/xlink", "href") )
+                           .map ( image => new Promise ( function ( resolve, reject )
+                            { image.addEventListener("load", resolve, { once: true });
+                              image.addEventListener("error", reject, { once: true });
+                            } ) );
+    doc.body.appendChild(copie);
+    Promise.all(chargements).then ( function ()
+     { if (popup.closed) return;
+       popup.onafterprint = function () { popup.close(); };
+       popup.focus();
+       popup.print();
+     }, function ()
+     { if (!popup.closed) popup.close();
+       Show_shell_error ( "Impression impossible : une image du synoptique n'a pas pu être chargée" );
+     } );
+  }
 /********************************************* Appelé au chargement de la page ************************************************/
  function Charger_un_synoptique ( syn_page )
   { var idSectionPasserelles = $('#idSectionPasserelles');    var idSectionCameras     = $('#idSectionCameras');    var idSectionLightSyn    = $('#idSectionLightSyn');
@@ -93,6 +126,11 @@
                                                  .append ( $("<button>").addClass("btn btn-primary")
                                                              .text ( "Acquitter" )
                                                              .on("click", () => { Acquitter_synoptique() } )
+                                                         )
+                                                 .append ( $("<button>").addClass("btn btn-secondary")
+                                                             .attr ( "title", "Imprimer le synoptique" )
+                                                             .append ( $("<i>").addClass("fas fa-print") )
+                                                             .on("click", () => { Imprimer_synoptique() } )
                                                          )
                                               );
           $.each ( Synoptique.visuels, function (i, visuel)
