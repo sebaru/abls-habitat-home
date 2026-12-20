@@ -248,7 +248,10 @@
        Charger_un_synoptique(Synoptique ? Synoptique.page : null);
      }, false);
     document.addEventListener('visibilitychange', function ()
-     { if (document.hidden) return;
+     { if (document.hidden)
+        { if (typeof Arreter_toutes_cameras === "function") Arreter_toutes_cameras();
+          return;
+        }
        Charger_un_synoptique(Synoptique ? Synoptique.page : null);
      }, false);
     document.addEventListener('contextmenu', function(e) { e.preventDefault(); });
