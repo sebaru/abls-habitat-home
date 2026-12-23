@@ -1,5 +1,8 @@
  function HISTO_Rechercher ( )
-  { Send_to_API ( 'GET', "/histo/search", "search="+$("#idHistoSearchQuery").val(), function (Response)
+  { var period = $("#idHistoSearchPeriod").val();
+    if (period !== "1d" && period!=="1w" && period!=="1m" && period!=="3m" && period!=="6m" && period!=="12m")
+     { period = "1d"; }
+    Send_to_API ( 'GET', "/histo/search", "search="+$("#idHistoSearchQuery").val()+"&period="+period, function (Response)
      { $('#idTableHISTOS').DataTable(
         { pageLength : 200, destroy: true,
           fixedHeader: true, paging: false, ordering: true, searching: false,
@@ -40,7 +43,6 @@
              },
            ],
           /*order: [ [0, "desc"] ],*/
-          responsive: false,
         });
 
      }, null );
@@ -48,8 +50,10 @@
 
 /********************************************* Appelé au chargement de la page ************************************************/
  function Load_page ()
-  { $('#idHistoSearch').off("click").on( "click", () => { HISTO_Rechercher(); });
+  { Synoptique = null;
+    $('#idHistoSearch').off("click").on( "click", () => { HISTO_Rechercher(); });
     $('#idHistoSearchQuery').off("enter").on( "enter", () => { HISTO_Rechercher(); });
+    $('#idHistoSearchPeriod').off("change").on( "change", () => { HISTO_Rechercher(); });
     var target = Get_url_parameter( "search" );
     if (target!==null) { $("#idHistoSearchQuery").val(target); HISTO_Rechercher(); }
   }

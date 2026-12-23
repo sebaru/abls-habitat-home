@@ -1,23 +1,128 @@
+# ============================================================
+# ABLS Habitat Home — Apache VirtualHost
+#
+# Prérequis Fedora :
+#   dnf install httpd mod_ssl mod_auth_openidc
+#   certbot --apache -d my-abls-home.mydomain
+#
+# Modules Apache nécessaires :
+#   mod_ssl, mod_auth_openidc, mod_proxy, mod_proxy_http, mod_headers
+# ============================================================
+
+# ── HTTP → HTTPS ─────────────────────────────────────────────
+<VirtualHost *:80>
+  ServerName my-abls-home.mydomain
+  Redirect permanent / https://my-abls-home.mydomain/
+</VirtualHost>
+
+# ── HTTPS ────────────────────────────────────────────────────
 <VirtualHost *:443>
   ServerName my-abls-home.mydomain
 
+  # ── TLS (Let's Encrypt / certbot) ──────────────────────────
   SSLEngine on
-  SSLCertificateFile /etc/letsencrypt/live/my-abls-console.mydomain/cert.pem
-  SSLCertificateKeyFile /etc/letsencrypt/live/my-abls-console.mydomain/privkey.pem
-  SSLCertificateChainFile /etc/letsencrypt/live/my-abls-console.mydomain/chain.pem
-  SSLProtocol all -SSLv2 -SSLv3 -TLSv1 -TLSv1.1
-  SSLCompression      off
-  SSLSessionTickets   off
-  SSLHonorCipherOrder on
-  SSLCipherSuite      ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-SHA384:ECDHE-RSA-AES256-SHA384:ECDHE-ECDSA-AES128-SHA256:ECDHE-RSA-AES128-SHA256
+  SSLCertificateFile    /etc/letsencrypt/live/my-abls-home.mydomain/fullchain.pem
+  SSLCertificateKeyFile /etc/letsencrypt/live/my-abls-home.mydomain/privkey.pem
+  SSLProtocol           all -SSLv2 -SSLv3 -TLSv1 -TLSv1.1
+  SSLCompression        off
+  SSLSessionTickets     off
+  SSLHonorCipherOrder   on
+  SSLCipherSuite        ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:\
+                        ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:\
+                        ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:\
+                        ECDHE-ECDSA-AES256-SHA384:ECDHE-RSA-AES256-SHA384:\
+                        ECDHE-ECDSA-AES128-SHA256:ECDHE-RSA-AES128-SHA256
 
   CustomLog "logs/home_access.log" "%v %h %l %u %t \"%r\" %>s %b"
 
-DocumentRoot /var/www/html/abls-console/public
+  # ── mod_auth_openidc — BFF auth (tokens jamais côté browser) ─
+  OIDCProviderMetadataURL \
+    https://idp.mydomain/realms/abls-habitat/.well-known/openid-configuration
 
-        <Directory "/var/www/html/abls-console/public">
-            AllowOverride All
-            Require all granted
-        </Directory>
+  OIDCClientID     abls-habitat-home
+  OIDCClientSecret <CLIENT_SECRET>
+
+  OIDCRedirectURI  https://my-abls-home.mydomain/auth/callback
+
+  # Passphrase aléatoire pour chiffrer le cookie de session httpOnly
+  OIDCCryptoPassphrase <RANDOM_32_CHARS_SAME_FOR_ALL_SPA>
+
+  # Cookie httpOnly + SameSite (protège contre XSS et CSRF)
+  OIDCCookieHTTPOnly On
+  OIDCCookieSameSite On
+  OIDCCookieDomain   mydomain
+
+  OIDCScope          "openid email profile phone"
+  OIDCSessionType client-cookie:persistent
+  OIDCSessionMaxDuration 31536000
+  OIDCSessionInactivityTimeout 86400
+
+  # Expose les claims OIDC comme variables d'environnement Apache
+  # (nécessaire pour injecter OIDC_access_token dans les proxies)
+  OIDCPassClaimsAs environment
+  OIDCRefreshAccessTokenBeforeExpiry 60 logout_on_error
+  OIDCInfoHook remote_user  OIDCCookieSameSite On
+  OIDCCookieDomain   mydomain
+
+  OIDCScope                    "openid email profile phone"
+  OIDCSessionType client-cookie:persistent
+  OIDCSessionMaxDuration 31536000
+  OIDCSessionInactivityTimeout 86400
+
+#  OIDCCacheType memcache
+#  OIDCMemCacheServers "localhost:11211"
+
+  # ── Assets SPA ───────────────────────────────────────────────
+  DocumentRoot /var/www/html/abls-home/public
+
+  <Directory "/var/www/html/abls-home/public">
+    Options -Indexes
+    AllowOverride None
+
+    AuthType openid-connect
+    Require valid-user
+    OIDCUnAuthAction auth true
+
+    FallbackResource /index.html
+  </Directory>
+
+  # ── Proxy BFF : /api/* → C API (abls-habitat-api) ────────────
+  <Location /api/>
+    AuthType openid-connect
+    Require valid-user
+    OIDCUnAuthAction 401
+
+    RequestHeader set Authorization "Bearer %{OIDC_access_token}e"
+
+    ProxyPass        http://localhost:5562/
+    ProxyPassReverse http://localhost:5562/
+
+    Header unset X-Powered-By
+  </Location>
+
+  # ── Proxy media gateway : /camera/* → frontal media / caméras ─────
+  # Variante simple : tout utilisateur HOME authentifié peut lire
+  # les flux publiés sous /camera/ sans token côté JavaScript.
+  #
+  # Recommandation d'architecture:
+  # - le navigateur ne charge que des URLs https://my-abls-home.mydomain/camera/...
+  # - Apache valide la session OIDC puis relaie vers un backend média interne
+  # - le backend média reste privé et non exposé directement à Internet
+  #
+  # Important: pour les flux média, il est préférable de renvoyer 401/403
+  # plutôt qu'une redirection HTML de login en plein chargement HLS/MP4.
+  <Location /camera/>
+    AuthType openid-connect
+    Require valid-user
+
+    # Le frontal média interne peut être un Apache/Nginx dédié, ou un proxy
+    # pointant directement vers les caméras si la volumétrie reste modérée.
+    ProxyPass        http://localhost:8090/ connectiontimeout=5 timeout=300 keepalive=On
+    ProxyPassReverse http://localhost:8090/
+
+    RequestHeader unset Authorization
+    Header set Cache-Control "no-store"
+    Header unset X-Powered-By
+  </Location>
 
 </VirtualHost>

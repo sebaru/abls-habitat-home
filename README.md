@@ -17,6 +17,10 @@ Have a good day, Sebaru.
 
 This component is the frontend of my project.
 
+The user menu in the top navigation shows the user's initials; hovering or focusing it reveals their full name.
+Keep the dropdown button and menu as siblings inside the tooltip container so Bootstrap's
+delegated click and keyboard handlers can find the menu. No custom click handler is needed.
+
 ## Installation with apache Httpd
 
 Make sure apache, php and composer packages are installed. Then follow these command lines:
@@ -43,3 +47,11 @@ Edit /var/www/html/abls-home/public/js/config.json and change:
 
 * the `api_url` to your own API Instance
 * the `idp_url` to your own OpenID IDP Instance
+
+## Voice commands
+
+Voice recording requires a secure context (HTTPS or localhost), microphone permission,
+and a browser supporting MediaRecorder with WebM/Opus or MP4 audio. HOME sends the
+recorded audio as a binary POST to `/assistant/voice` with the recorded Content-Type.
+The API transcribes it with Whisper and returns the understood `text`, which HOME
+displays to the user. The request times out after 120 seconds.

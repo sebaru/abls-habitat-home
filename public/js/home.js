@@ -5,10 +5,42 @@
      { Show_toast_ok ( "Synoptique acquitté" );
      }, null);
   }
+/********************************* Imprime le canvas du synoptique en mode paysage ********************************************/
+ function Imprimer_synoptique( )
+  { var trame = document.getElementById("idTrame");
+    if (!trame) { Show_shell_error ( "Impression impossible : synoptique introuvable" ); return; }
+    var popup = window.open ( "", "_blank" );
+    if (!popup) { Show_shell_error ( "Impression impossible : autorisez les pop-ups pour ce site" ); return; }
+    var doc = popup.document;
+    doc.documentElement.lang = "fr";
+    doc.title = Synoptique.page + " - " + Synoptique.libelle;
+    var style = doc.createElement("style");
+    style.textContent =
+      " @page { size: A4 landscape; margin: 5mm; }" +
+      " html, body { margin: 0; padding: 0; }" +
+      " svg { display: block; width: 100%; height: auto; -webkit-print-color-adjust: exact; print-color-adjust: exact; }";
+    doc.head.appendChild(style);
+    var copie = doc.importNode(trame, true);
+    var chargements = Array.from(copie.querySelectorAll("image"))
+                           .filter ( image => image.getAttribute("href") || image.getAttributeNS("http://www.w3.org/1999/xlink", "href") )
+                           .map ( image => new Promise ( function ( resolve, reject )
+                            { image.addEventListener("load", resolve, { once: true });
+                              image.addEventListener("error", reject, { once: true });
+                            } ) );
+    doc.body.appendChild(copie);
+    Promise.all(chargements).then ( function ()
+     { if (popup.closed) return;
+       popup.onafterprint = function () { popup.close(); };
+       popup.focus();
+       popup.print();
+     }, function ()
+     { if (!popup.closed) popup.close();
+       Show_shell_error ( "Impression impossible : une image du synoptique n'a pas pu être chargée" );
+     } );
+  }
 /********************************************* Appelé au chargement de la page ************************************************/
  function Charger_un_synoptique ( syn_page )
-  { var idSectionPasserelles = $('#idSectionPasserelles');
-    var idSectionLightSyn    = $('#idSectionLightSyn');
+  { var idSectionPasserelles = $('#idSectionPasserelles');    var idSectionCameras     = $('#idSectionCameras');    var idSectionLightSyn    = $('#idSectionLightSyn');
     var idSectionHeavySyn    = $('#idSectionHeavySyn');
     var idSectionTableaux    = $('#idSectionTableaux');
     var idSectionTableauxFS  = $('#idSectionTableauxFS');
@@ -32,13 +64,13 @@
 /*------------------------------------------------------------ Barre de navigation -------------------------------------------*/
        $('#idNavSynoptique')
         .empty()
-        .prepend( "<a class='nav-link rounded d-none d-sm-inline' href='#'> <span>"+Synoptique.libelle+"</span></a>" );
+        .prepend( "<a class='nav-link rounded d-none d-md-inline' href='#'> <span>"+Synoptique.libelle+"</span></a>" );
        $.each ( Response.parent_syns, function (i, syn)
                  { var bread = $('<a>').addClass('nav-item')
                                 .append($('<img>').attr("src", localStorage.getItem("static_data_url")+"/img/"+syn.image)
                                                   .attr("alt", syn.libelle)
                                                   .attr("data-bs-toggle", "tooltip")
-                                                  .attr("data-placement", "bottom")
+                                                  .attr("data-bs-placement", "bottom")
                                                   .attr("title", syn.libelle)
                                                   .off("click").on("click", () => { Charger_un_synoptique( syn.page ); } )
                                                   .addClass("wtd-menu") );
@@ -58,6 +90,13 @@
                  { idSectionPasserelles.append ( Creer_horloge ( horloge ) ); }
               );
 
+/*---------------------------------------------------- Caméras ---------------------------------------------------------------*/
+       if (typeof Arreter_toutes_cameras === "function") Arreter_toutes_cameras();
+       idSectionCameras.empty();
+       $.each ( Synoptique.cameras, function (i, camera)
+                 { idSectionCameras.append ( Creer_camera ( camera ) ); }
+              );
+
 /*---------------------------------------------------- Affichage léger -------------------------------------------------------*/
        idSectionLightSyn.empty();
        if (Synoptique.mode_affichage == false)
@@ -71,7 +110,7 @@
 /*---------------------------------------------------- Affichage lourd -------------------------------------------------------*/
        idSectionHeavySyn.empty().css("position","relative");
        $("#idSectionHeavySynTitle").empty();
-       if (Synoptique.mode_affichage == true && (Synoptique.nbr_visuels > 0 || Synoptique.nbr_cadrans > 0) )
+       if (Synoptique.mode_affichage == true && (Synoptique.nbr_visuels > 0) )
         { Trame = Trame_new ("idSectionHeavySyn");
           Trame.on( "dblclick", function ()
            { if (!document.fullscreenElement) document.getElementById("idSectionHeavySyn").requestFullscreen();
@@ -87,6 +126,11 @@
                                                  .append ( $("<button>").addClass("btn btn-primary")
                                                              .text ( "Acquitter" )
                                                              .on("click", () => { Acquitter_synoptique() } )
+                                                         )
+                                                 .append ( $("<button>").addClass("btn btn-secondary")
+                                                             .attr ( "title", "Imprimer le synoptique" )
+                                                             .append ( $("<i>").addClass("fas fa-print") )
+                                                             .on("click", () => { Imprimer_synoptique() } )
                                                          )
                                               );
           $.each ( Synoptique.visuels, function (i, visuel)
@@ -117,14 +161,6 @@
                        }
                     }
                  );
-          $.each ( Synoptique.cadrans, function (i, cadran)
-                    { Trame.new_cadran ( cadran );
-                      cadran.svggroupe.add("<title>"+htmlEncode(cadran.libelle)+"</title>");
-                      /*if (cadran.svggroupe !== undefined)
-                       { cadran.svggroupe.on ( "click", function (event) { Clic_sur_motif ( cadran, event ) }, false);
-                       }*/
-                    }
-                 );
         }
 /*---------------------------------------------------- Affichage des messages ------------------------------------------------*/
        if (DataTable.isDataTable('#idTableMessages')) { $('#idTableMessages').DataTable().ajax.reload(null, false); }
@@ -133,16 +169,15 @@
           fixedHeader: true, paging: false, ordering: true, searching: true,
           ajax: { url : $ABLS_API+"/histo/alive", type : "GET", dataSrc: "histo_msgs", contentType: "application/json",
                   data: function (d) { d.syn_page=Synoptique.page },
-                  error: function ( xhr, status, error ) { Show_toast_ko(xhr.statusText); },
-                  beforeSend: function (request)
-                               { request.setRequestHeader('Authorization', 'Bearer ' + Token);
-                                 request.setRequestHeader('X-ABLS-DOMAIN', localStorage.getItem('domain_uuid') );
-                               }
+                  error: function ( xhr, status, error ) { Show_shell_error(xhr.statusText); }
                 },
           rowId: "histo_msg_id",
           createdRow: function( row, item, dataIndex )
-              { $(row).css("cursor", "pointer");
-                $(row).off("click").on("click", function() { Msg_acquitter ( row.id ); } );
+              { if (item.typologie==0 || item.typologie==4 || item.typologie==5 || item.nom_ack!=null) return;
+                $(row).css( "cursor", "pointer" ).on( "click", function (event)
+                 { if ($(event.target).closest("a, button").length) return; /* Liens et bouton Acquit gérés à part */
+                   Msg_acquitter ( item.histo_msg_id );
+                 });
               },
              columns:
               [ { "data": null, "title":"-", "className": "align-middle text-center bg-dark d-none d-sm-table-cell ",
@@ -170,12 +205,11 @@
                       if (item.typologie==4) return("-"); /* veille */
                       if (item.typologie==5) return("-"); /* attente */
                       if (item.nom_ack!=null) return("<p class="+MSG_TYPOLOGIE[item.typologie].classe+"> "+htmlEncode(item.nom_ack)+"</p>");
-                      return(""); /* by default */
+                      return("<button class='btn btn-outline-light btn-sm' onclick='Msg_acquitter("+item.histo_msg_id+"); return false;'>Acquit</button>");
                     }
                 },
               ],
              order: [ [1, "desc"] ],
-             responsive: false,
         });
 /*---------------------------------------------------- Affichage des tableaux ------------------------------------------------*/
        idSectionTableaux.empty();
@@ -200,4 +234,41 @@
         }
      }, null );
  }
+/******************************************************************************************************************************/
+/* Load_page: Appelé au chargement de la page                                                                                 */
+/******************************************************************************************************************************/
+ function Load_page ()
+  { vars = window.location.pathname.split('/');
+    var syn_page = null;
+    if (vars[1] !== null) syn_page = vars[1];
+    console.log ("Syn: loading " + vars[1] );
+
+    document.addEventListener('pageshow', function (event)
+     { if (!event.persisted) return;
+       Charger_un_synoptique(Synoptique ? Synoptique.page : null);
+     }, false);
+    document.addEventListener('visibilitychange', function ()
+     { if (document.hidden)
+        { if (typeof Arreter_toutes_cameras === "function") Arreter_toutes_cameras();
+          return;
+        }
+       Charger_un_synoptique(Synoptique ? Synoptique.page : null);
+     }, false);
+    document.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+    Load_mqtt( syn_page );                                                                             /* Charge la websocket */
+    if ( /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) )
+     { navigator.geolocation.watchPosition(
+         (position) => { Send_to_API ( 'POST', "/user/set_gps", position.coords,
+                                       function () { console.log("GPS success"); },
+                                       function () { console.log("GPS error"); }
+                                     );
+                       },
+         (error)    => { console.error("Erreur de géolocalisation :", error.message); },
+          { enableHighAccuracy: false, // Précision maximale (plus de consommation de batterie)
+            timeout: 10000, // Temps max avant échec (en ms)
+            maximumAge: 600000, //cache de 5 minutes
+          });
+     }
+    Charger_un_synoptique ( syn_page );
+  }
 /*----------------------------------------------------------------------------------------------------------------------------*/

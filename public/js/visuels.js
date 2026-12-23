@@ -9,6 +9,8 @@
     if (visuel.disable) { console.log(" Clic sur visuel disabled: " + visuel.libelle ); return; }
 
     console.log(" Clic sur visuel " + visuel.libelle + " mode="+visuel.mode );
+    if (visuel.controle == "complexe" && visuel.forme == "cadran" && visuel.rw)
+     { Clic_sur_cadran(visuel); return; }
     var target = { tech_id : visuel.tech_id, acronyme: visuel.acronyme };
     Send_to_API ( 'POST', "/syn/clic", target, function () { }, null);
   }
@@ -49,6 +51,7 @@
                       .attr("src", localStorage.getItem("static_data_url")+"/img/"+Response.forme+"_"+Response.mode+"_"+Response.color+"."+Response.extension)
                      );
      }
+/*-------------------------------------------------- Visuel Cadran -----------------------------------------------------------*/
     else if (Response.controle=="complexe" && Response.forme=="cadran")
      { if (Response.mode=="texte")
         { contenu.append($('<h4></h4>').addClass("text-center text-white").text( "Loading" )
@@ -78,17 +81,34 @@
                              .addClass("wtd-vignette wtd-img-superpose-haut-droite").slideUp() );
 
     contenu.click( function (event) { Clic_sur_visuel ( event, Response ); } );
+    contenu.on("contextmenu", function(event) { event.preventDefault(); })         /* Bloque le menu contextuel natif Android */
     contenu.on("touchstart mousedown", function(event)                           /* Démarre un timer lors du début de l'appui */
-             { Response.clic_timer = setTimeout(function()
+             { event.preventDefault();
+               var touch = event.touches ? event.touches[0] : event;
+               Response.clic_start_x = touch.clientX;
+               Response.clic_start_y = touch.clientY;
+               Response.clic_timer = setTimeout(function()
                 { Response.clic_inhib = true;                                                    /* Interdit le prochain clic */
                   Long_Clic_sur_visuel(event, Response);                                               /* Fonction à exécuter */
                   clearTimeout(Response.clic_timer);
-                }, 2000);
+                }, 1000);
              })
-           .on("touchend mouseup touchmove mousemove", function(event)/* Annule le timer si l'appui est relâché avant la fin du délai */
+           .on("touchend mouseup touchcancel", function(event)         /* Annule le timer si l'appui est relâché avant la fin du délai */
             { if (Response.clic_timer)
                { clearTimeout(Response.clic_timer);
                  Response.clic_timer = null;
+                 if (event.type === "touchend") { Clic_sur_visuel(event, Response); }   /* Sur mobile, click synthétique jamais déclenché après preventDefault */
+               }
+            })
+           .on("touchmove mousemove", function(event)                  /* Annule le timer si l'utilisateur glisse le doigt */
+            { if (Response.clic_timer)
+               { var touch = event.touches ? event.touches[0] : event;
+                 var dx = touch.clientX - Response.clic_start_x;
+                 var dy = touch.clientY - Response.clic_start_y;
+                 if (Math.sqrt(dx*dx + dy*dy) > 10)
+                  { clearTimeout(Response.clic_timer);
+                    Response.clic_timer = null;
+                  }
                }
             });
 
@@ -121,7 +141,8 @@ console.debug ( Response );
     visuel = visuels[0];
 /*-------------------------------------------------- Visuel mode inline ------------------------------------------------------*/
 console.log("Changer_etat_visuel " + visuel.controle + " " + etat.tech_id + ":" + etat.acronyme +
-            " valeur=" + etat.valeur + " unite=" + etat.unite + " decimal=" + etat.nb_decimal + " badge="+etat.badge );
+            " valeur=" + etat.valeur + " unite=" + etat.unite + " decimal=" + etat.nb_decimal + " badge="+etat.badge +
+            "noshow=" + etat.noshow + " cligno=" + etat.cligno + " disable=" + etat.disable );
 
     if (Synoptique.mode_affichage == false) /* Affichage léger */
      { if (visuel.forme == "cadran")
@@ -134,6 +155,9 @@ console.log("Changer_etat_visuel " + visuel.controle + " " + etat.tech_id + ":" 
         { Changer_etat_visuel_by_color ( visuel, etat );   }
        else if (visuel.controle=="by_mode_color")
         { Changer_etat_visuel_by_mode_color ( visuel, etat );   }
+
+       if (etat.noshow) $("#wtd-visu-"+visuel.tech_id+"-"+visuel.acronyme).addClass("wtd-noshow");
+                   else $("#wtd-visu-"+visuel.tech_id+"-"+visuel.acronyme).removeClass("wtd-noshow");
 
        if (etat.badge === undefined || etat.badge == "none")
         { Changer_img_src ( "wtd-visu-"+visuel.tech_id+"-"+visuel.acronyme+"-HD", null, false ); }

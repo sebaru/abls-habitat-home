@@ -1,0 +1,40 @@
+<div class="container">
+
+       <div class="card m-1 shadow bg-dark">
+         <div class="card-header"> <i class="fas fa-history text-primary"></i> <label>Recherche dans l'historique</label> </div>
+         <div class="card-body">
+
+           <div class="row mb-2 align-items-center">
+             <label class="col-4 col-form-label text-end">Recherche</label>
+             <div class="col-8">
+               <div class="d-flex gap-2">
+                 <input id="idHistoSearchQuery" type="text" class="form-control" placeholder="Recherche a effectuer">
+                 <select id="idHistoSearchPeriod" class="form-select flex-shrink-0" style="max-width: 9rem;">
+                   <option value="1d" selected>1 jour</option>
+                   <option value="1w">1 semaine</option>
+                   <option value="1m">1 mois</option>
+                   <option value="3m">3 mois</option>
+                   <option value="6m">6 mois</option>
+                   <option value="12m">1 an</option>
+                 </select>
+                 <button id="idHistoSearch" type="button" class="btn btn-primary flex-shrink-0">
+                   <i class="fas fa-search"></i> Rechercher
+                 </button>
+               </div>
+             </div>
+           </div>
+
+         </div>
+       </div>
+
+<hr>
+
+     <table id="idTableHISTOS" class='table table-dark table-bordered w-100'>
+       <thead class="table-dark">
+       </thead>
+       <tbody>
+       </tbody>
+     </table>
+
+<!-- Container -->
+</div>
